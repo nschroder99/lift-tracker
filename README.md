@@ -36,7 +36,7 @@ Static HTML, no build step, no server, no account. Your log lives in
 | **Exercise notes** | Each exercise has a *Notes* box under its sets for standing reminders (seat height, grip, a twinge to watch). Notes stick to the exercise, not the session, so they show up every time it comes round — and a one-line preview shows on the card even when it's collapsed. |
 | **RIR** | Reps in reserve — how many more you could have done. `2` means two left. Only useful if you're honest. |
 | **Switching workouts** | *Do a different workout* under the Start button opens a picker for all four rotation days, showing when you last did each. Picking one moves the rotation to it — use it when you train out of order or repeat a day elsewhere. |
-| **Rest timer** | Starts itself when you tick a set — 3:00 after heavy compounds, 2:00 after moderate work, 1:15 after isolation. **+30s** extends it, **Skip** ends it, and each exercise has a *Rest* button to start one by hand (warm-ups). It chimes at zero; Settings can silence it. |
+| **Rest timer** | Starts itself when you tick a set — 2:30 after heavy compounds, 1:30 after moderate work, 1:00 after isolation. In a superset it skips the rest after the first exercise so you go straight to the second. **+30s** extends it, **Skip** ends it, and each exercise has a *Rest* button to start one by hand (warm-ups). It chimes at zero; Settings can silence it. |
 | **Per side** | Plate math for barbell lifts, so you're not doing arithmetic between sets. |
 | **Progress** | Weekly sets per muscle against the 10–20 set band, bodyweight trend, and estimated 1RM for the five main lifts. |
 

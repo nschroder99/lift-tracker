@@ -150,7 +150,26 @@ function e1rm(w, r, rir = 0) {
   if (!w || !r) return 0;
   return w * (1 + (Number(r) + Number(rir || 0)) / 30);
 }
-function loggedSets(sets) { return (sets || []).filter(s => s.done && s.w && s.r); }
+function loggedSets(sets) { return (sets || []).filter(s => s.done && s.r); }
+
+/* Assisted lifts log the help the machine gives, so less is better. With a
+   logged bodyweight the real load is bodyweight minus assist; without one,
+   less assist wins and reps break ties. */
+function latestBw() {
+  const b = DB.bw.slice().sort((x, y) => x.date.localeCompare(y.date));
+  return b.length ? Number(b[b.length - 1].v) : null;
+}
+function setScore(ex, s) {
+  if (!ex?.assisted) return e1rm(s.w, s.r, s.rir);
+  const bw = latestBw();
+  if (bw) return e1rm(Math.max(0, bw - Number(s.w || 0)), s.r, s.rir);
+  return e1rm(1, s.r, s.rir) - Number(s.w || 0);
+}
+/* The weight you could do every set at: lightest load, or most assist. */
+function easiestWeight(ex, sets) {
+  const ws = sets.map(s => Number(s.w || 0));
+  return ex.assisted ? Math.max(...ws) : Math.min(...ws);
+}
 
 function historyFor(exId) {
   return DB.sessions
@@ -163,9 +182,10 @@ function lastFor(exId) {
   return h.length ? h[h.length - 1] : null;
 }
 function bestE1rmFor(exId) {
-  let best = 0;
+  const ex = EXERCISE_INDEX[exId];
+  let best = -Infinity;
   for (const h of historyFor(exId))
-    for (const s of h.sets) best = Math.max(best, e1rm(s.w, s.r, s.rir));
+    for (const s of h.sets) best = Math.max(best, setScore(ex, s));
   return best;
 }
 
@@ -177,7 +197,8 @@ function progressionFor(ex) {
   const target = REP_SCHEMES[ex.scheme].rir;
   const cleared = last.sets.every(s => Number(s.r) >= ex.hi && Number(s.rir || 0) <= target);
   if (!cleared) return null;
-  const top = Math.min(...last.sets.map(s => Number(s.w)));
+  const top = easiestWeight(ex, last.sets);
+  if (ex.assisted) return top > 0 ? { from: top, to: Math.max(0, top - inc(ex)) } : null;
   return { from: top, to: top + inc(ex) };
 }
 
@@ -186,13 +207,13 @@ function suggestedWeight(ex) {
   const p = progressionFor(ex);
   if (p) return p.to;
   const last = lastFor(ex.id);
-  if (last) return Math.min(...last.sets.map(s => Number(s.w)));
+  if (last) return easiestWeight(ex, last.sets);
   return '';
 }
 
 /* ------------------------------------------------------- plate loading -- */
 /* Only for barbell lifts — a cable stack number means nothing here. */
-const BARBELL = new Set(['bb_bench','bb_squat','rdl','deadlift','ohp','ez_curl']);
+const BARBELL = new Set(['bb_bench','rdl','ohp','ez_curl']);
 const PLATE_SETS = {
   lb: [[45,'var(--plate-blue)'],[35,'var(--plate-yellow)'],[25,'var(--plate-green)'],
        [10,'var(--ink-3)'],[5,'var(--ink-3)'],[2.5,'var(--ink-3)']],
@@ -319,7 +340,17 @@ const Timer = {
     if (rem <= 0 && !this.alerted) { this.alerted = true; Sound.chime(); }
   },
 };
-const REST_SECONDS = { heavy: 180, moderate: 120, pump: 75 };
+const REST_SECONDS = { heavy: 150, moderate: 90, pump: 60 };
+
+/* In a superset you go straight to the partner exercise — the rest comes after
+   the pair. Returns the partner if its matching set is still open. */
+function supersetPartner(ex, si) {
+  if (!ex.superset || !DB.active) return null;
+  const day = PROGRAM.days[DB.active.dayKey];
+  const p = day.exercises.find(x => x.superset === ex.superset && x.id !== ex.id);
+  const ps = p && DB.active.entries[p.id] && DB.active.entries[p.id][si];
+  return ps && !ps.done ? p : null;
+}
 
 /* --------------------------------------------------------------- toast -- */
 function toast(msg) {
@@ -510,7 +541,7 @@ function renderExercise(ex, i, a) {
       <span class="idx">${si + 1}</span>
       <span class="prev ${hit ? 'hit' : ''}">${p ? `${p.w}×${p.r}${p.rir != null && p.rir !== '' ? ` @${p.rir}` : ''}` : '—'}</span>
       <input type="number" inputmode="decimal" step="any" aria-label="Weight, set ${si + 1}"
-             data-f="w" value="${s.w ?? ''}" placeholder="${unitLabel()}">
+             data-f="w" value="${s.w ?? ''}" placeholder="${ex.assisted ? 'assist' : unitLabel()}">
       <input type="number" inputmode="numeric" aria-label="Reps, set ${si + 1}"
              data-f="r" value="${s.r ?? ''}" placeholder="reps">
       <input type="number" inputmode="numeric" aria-label="Reps in reserve, set ${si + 1}"
@@ -540,12 +571,12 @@ function renderExercise(ex, i, a) {
 
       ${prog ? `<div class="nudge" style="margin:0 0 11px">
         ${svg(ICON.up)}<div>You cleared ${ex.hi} reps on every set last time.
-        Go up: <b>${prog.from} → ${prog.to} ${unitLabel()}</b> and rebuild to ${ex.hi}.</div>
+        ${ex.assisted ? 'Drop the assist' : 'Go up'}: <b>${prog.from} → ${prog.to} ${unitLabel()}</b> and rebuild to ${ex.hi}.</div>
       </div>` : ''}
 
       <div class="setgrid">
         <div class="setrow hdr">
-          <span></span><span>Last time</span><span>${esc(unitLabel())}</span><span>Reps</span><span>RIR</span><span></span>
+          <span></span><span>Last time</span><span>${ex.assisted ? 'Assist' : esc(unitLabel())}</span><span>Reps</span><span>RIR</span><span></span>
         </div>
         ${rows}
       </div>
@@ -615,14 +646,17 @@ function viewProgress() {
   const bwDelta = bw.length > 1 ? bw[bw.length - 1].v - bw[0].v : null;
 
   /* Headline lifts — the five that carry the program */
-  const keyLifts = ['bb_bench', 'bb_squat', 'deadlift', 'ohp', 'pullup'];
+  const keyLifts = ['bb_bench', 'bb_squat', 'rdl', 'ohp', 'pullup'];
   const liftRows = keyLifts.map(id => {
     const ex = EXERCISE_INDEX[id];
     const h = historyFor(id);
     if (!h.length) return '';
-    const pts = h.map(s => ({ x: s.date, y: Math.max(...s.sets.map(t => e1rm(t.w, t.r, t.rir))) }));
+    // assisted: chart the least assist used each session — down is progress
+    const pts = h.map(s => ({ x: s.date, y: ex.assisted
+      ? Math.min(...s.sets.map(t => Number(t.w || 0)))
+      : Math.max(...s.sets.map(t => e1rm(t.w, t.r, t.rir))) }));
     const first = pts[0].y, last = pts[pts.length - 1].y;
-    const gain = first ? ((last - first) / first) * 100 : 0;
+    const gain = !first ? 0 : ex.assisted ? ((first - last) / first) * 100 : ((last - first) / first) * 100;
     return `<div class="card" style="margin-bottom:10px" data-day="${ex.dayKey}">
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:2px">
         <div style="flex:1;font-weight:600;font-size:14px">${esc(ex.name)}</div>
@@ -630,7 +664,7 @@ function viewProgress() {
           ${gain >= 0 ? '+' : ''}${gain.toFixed(0)}%</div>
       </div>
       <div style="font-family:var(--font-data);font-size:11px;color:var(--ink-3);margin-bottom:8px">
-        est. 1RM ${Math.round(last)} ${unitLabel()} · ${pts.length} session${pts.length > 1 ? 's' : ''}</div>
+        ${ex.assisted ? `assist ${Math.round(last)} ${unitLabel()} · lower is better` : `est. 1RM ${Math.round(last)} ${unitLabel()}`} · ${pts.length} session${pts.length > 1 ? 's' : ''}</div>
       ${lineChart(pts)}
     </div>`;
   }).filter(Boolean).join('');
@@ -739,10 +773,16 @@ function buildSummary() {
 
   // key lifts
   L.push('', `KEY LIFTS — estimated 1RM in ${u} (change since first logged session)`);
-  for (const id of ['bb_bench', 'bb_squat', 'deadlift', 'ohp', 'pullup', 'cs_row']) {
+  for (const id of ['bb_bench', 'bb_squat', 'rdl', 'ohp', 'pullup', 'cs_row']) {
     const h = historyFor(id);
     if (!h.length) continue;
     const ex = EXERCISE_INDEX[id];
+    if (ex.assisted) {
+      const minA = d => Math.min(...d.sets.map(t => Number(t.w || 0)));
+      const bestR = Math.max(...h[h.length - 1].sets.map(t => Number(t.r)));
+      L.push(`  ${pad(ex.name, 24)} assist ${minA(h[0])} → ${minA(h[h.length - 1])} ${u} (lower is better), best ${bestR} reps · ${h.length} sessions`);
+      continue;
+    }
     const val = d => Math.max(...d.sets.map(t => e1rm(t.w, t.r, t.rir)));
     const a = val(h[0]), b = val(h[h.length - 1]);
     const top = h[h.length - 1].sets.reduce((m, t) => e1rm(t.w, t.r, t.rir) > e1rm(m.w, m.r, m.rir) ? t : m);
@@ -1018,8 +1058,10 @@ document.addEventListener('click', (e) => {
       const wasBest = bestE1rmFor(exId);
       save();
       Sound.unlock();
-      Timer.start(REST_SECONDS[ex.scheme], `${ex.name} — ${si + 2 > ex.sets ? 'last set done' : 'set ' + (si + 2) + ' next'}`);
-      if (e1rm(set.w, set.r, set.rir) > wasBest && historyFor(exId).length) {
+      const partner = supersetPartner(ex, si);
+      if (partner) { Timer.stop(); toast(`Straight to ${partner.name}.`); }
+      else Timer.start(REST_SECONDS[ex.scheme], `${ex.name} — ${si + 2 > ex.sets ? 'last set done' : 'set ' + (si + 2) + ' next'}`);
+      if (setScore(ex, set) > wasBest && historyFor(exId).length) {
         toast(`Best ${ex.name} set yet.`);
       }
     } else {
@@ -1081,7 +1123,10 @@ function openSession(id) {
   const s = DB.sessions.find(x => x.id === id);
   if (!s) return;
   const day = PROGRAM.days[s.dayKey];
-  const body = day.exercises.map(ex => {
+  const inDay = new Set(day.exercises.map(e => e.id));
+  const gone = Object.keys(s.entries || {}).filter(id => !inDay.has(id))
+    .map(id => ({ id, name: EXERCISE_INDEX[id]?.name || RETIRED[id] || id }));
+  const body = [...day.exercises, ...gone].map(ex => {
     const sets = loggedSets(s.entries?.[ex.id]);
     if (!sets.length) return '';
     return `<div style="margin-bottom:12px">
