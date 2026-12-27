@@ -1,11 +1,11 @@
 /* Cache the shell so the app opens with no signal — gym basements are gym
    basements. Bump CACHE when you change any of these files. */
-const CACHE = 'ironlog-v9';
+const CACHE = 'ironlog-v10';
 const SHELL = [
   './', './index.html', './styles.css', './program.js', './app.js',
-  './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png',
-  './icons/apple-touch-icon.png', './icons/favicon-32.png',
+  './manifest.webmanifest?v=2',
+  './icons/icon-192-v2.png', './icons/icon-512-v2.png',
+  './icons/apple-touch-icon-v2.png', './icons/favicon-32-v2.png',
 ];
 
 self.addEventListener('install', (e) => {

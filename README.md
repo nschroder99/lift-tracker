@@ -4,7 +4,7 @@ A workout logbook for an Upper/Lower **2-on / 1-off** hypertrophy block.
 Static HTML, no build step, no server, no account. Your log lives in
 `localStorage` on your phone.
 
-![Upper A · Lower A · rest · Upper B · Lower B · rest](icons/icon-192.png)
+![Upper A · Lower A · rest · Upper B · Lower B · rest](icons/icon-192-v2.png)
 
 ## Put it on your phone
 
